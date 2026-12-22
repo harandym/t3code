@@ -177,6 +177,7 @@ const normalizeServerSettings = (
 export interface SettingsClient {
   readonly secretReferences: boolean;
   readonly httpUsageLimitSources?: boolean;
+  readonly nanogptUsageLimitSources?: boolean;
 }
 
 export function redactServerSettingsForClient(
@@ -198,14 +199,15 @@ export function redactServerSettingsForClient(
     ...shaped,
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
-    // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.
-    usageLimitSources: client.httpUsageLimitSources
-      ? shaped.usageLimitSources
-      : Object.fromEntries(
-          Object.entries(shaped.usageLimitSources).filter(
-            ([, source]) => source.kind === "cliproxy",
-          ),
-        ),
+    // Older clients decode only the usage limit source kinds they advertise.
+    usageLimitSources: Object.fromEntries(
+      Object.entries(shaped.usageLimitSources).filter(([, source]) => {
+        if (source.kind === "cliproxy") return true;
+        if (source.kind === "http") return client.httpUsageLimitSources === true;
+        if (source.kind === "nanogpt") return client.nanogptUsageLimitSources === true;
+        return false;
+      }),
+    ),
   });
 }
 

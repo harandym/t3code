@@ -110,8 +110,9 @@ export function collectLimitNotices(
           ),
         );
       } else if (
-        (source.kind === "http" ? (source.quotaAccounts?.length ?? 0) : source.accounts.length) ===
-        0
+        (source.kind === "http" || source.kind === "nanogpt"
+          ? (source.quotaAccounts?.length ?? 0)
+          : source.accounts.length) === 0
       ) {
         notices.add(
           resolve(msg`${{ source: label(environmentLabel, source.label) }}: No accounts reported.`),

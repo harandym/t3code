@@ -19,6 +19,9 @@ import { sourceIdFromUrl } from "./AddUsageLimitSourceDialog.logic";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { Label } from "../ui/label";
 
+const NANOGPT_DEFAULT_URL = "https://api.nano-gpt.com/api/subscription/v1/usage";
+const NANOGPT_DEFAULT_LABEL = "NanoGPT";
+
 /** Send the management key once to server secret storage; settings retain only a redaction marker. */
 export function AddUsageLimitSourceDialog({
   open,
@@ -32,33 +35,38 @@ export function AddUsageLimitSourceDialog({
   readonly onOpenChange: (open: boolean) => void;
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
-  readonly kind?: "cliproxy" | "http";
+  readonly kind?: "cliproxy" | "http" | "nanogpt";
   readonly sources: UnifiedSettings["usageLimitSources"];
 }) {
   const gt = useGT();
   const formId = useId();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const [label, setLabel] = useState("");
-  const [url, setUrl] = useState("");
+  const nanogpt = kind === "nanogpt";
+  const http = kind === "http";
+  const [label, setLabel] = useState(nanogpt ? NANOGPT_DEFAULT_LABEL : "");
+  const [url, setUrl] = useState(nanogpt ? NANOGPT_DEFAULT_URL : "");
   const secretSources = useSecretSources(environmentId);
   const [keyDraft, setKeyDraft] = useState<string | SecretReference>("");
   const [keyValid, setKeyValid] = useState(true);
   const managementKey = typeof keyDraft === "string" ? keyDraft.trim() : keyDraft;
   const trimmedUrl = url.trim();
-  const http = kind === "http";
   const endpoint = parseUrl(trimmedUrl);
+  const validHttpUrl =
+    endpoint !== null &&
+    /^https?:$/.test(endpoint.protocol) &&
+    !endpoint.username &&
+    !endpoint.password;
   const canSave =
     keyValid &&
     (http
-      ? endpoint !== null &&
-        /^https?:$/.test(endpoint.protocol) &&
-        !endpoint.username &&
-        !endpoint.password
-      : trimmedUrl.length > 0 && managementKey !== "");
+      ? validHttpUrl
+      : nanogpt
+        ? validHttpUrl && managementKey !== ""
+        : trimmedUrl.length > 0 && managementKey !== "");
 
   const reset = () => {
-    setLabel("");
-    setUrl("");
+    setLabel(nanogpt ? NANOGPT_DEFAULT_LABEL : "");
+    setUrl(nanogpt ? NANOGPT_DEFAULT_URL : "");
     setKeyDraft("");
     setKeyValid(true);
   };
@@ -92,10 +100,21 @@ export function AddUsageLimitSourceDialog({
       <DialogPopup className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {http ? <T>Add an HTTP quota source</T> : <T>Add a CLIProxyAPI hub</T>}
+            {nanogpt ? (
+              <T>Add NanoGPT</T>
+            ) : http ? (
+              <T>Add an HTTP quota source</T>
+            ) : (
+              <T>Add a CLIProxyAPI hub</T>
+            )}
           </DialogTitle>
           <DialogDescription>
-            {http ? (
+            {nanogpt ? (
+              <T>
+                Read your NanoGPT subscription usage on <Var>{environmentLabel}</Var>. The key stays
+                on that server.
+              </T>
+            ) : http ? (
               <T>
                 Read quotas from an endpoint on <Var>{environmentLabel}</Var>.
               </T>
@@ -118,23 +137,31 @@ export function AddUsageLimitSourceDialog({
           >
             <div className="grid gap-1.5">
               <Label htmlFor="usage-source-url">
-                {http ? <T>Endpoint URL</T> : <T>Hub URL</T>}
+                {http || nanogpt ? <T>Endpoint URL</T> : <T>Hub URL</T>}
               </Label>
               <Input
                 id="usage-source-url"
-                placeholder="https://hub.example.ts.net:8318"
+                placeholder={nanogpt ? NANOGPT_DEFAULT_URL : "https://hub.example.ts.net:8318"}
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
-                autoFocus
+                autoFocus={!nanogpt}
               />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="usage-source-key">
-                {http ? <T>Bearer token (optional)</T> : <T>Management key</T>}
+                {nanogpt ? (
+                  <T>API key</T>
+                ) : http ? (
+                  <T>Bearer token (optional)</T>
+                ) : (
+                  <T>Management key</T>
+                )}
               </Label>
               <SecretSourceInput
                 id="usage-source-key"
-                aria-label={http ? gt`Bearer token (optional)` : gt`Management key`}
+                aria-label={
+                  nanogpt ? gt`API key` : http ? gt`Bearer token (optional)` : gt`Management key`
+                }
                 value={keyDraft}
                 sources={secretSources}
                 environmentId={environmentId}
@@ -167,7 +194,7 @@ export function AddUsageLimitSourceDialog({
             <T>Cancel</T>
           </Button>
           <Button type="submit" form={formId} disabled={!canSave}>
-            {http ? <T>Add source</T> : <T>Add hub</T>}
+            {nanogpt ? <T>Add NanoGPT</T> : http ? <T>Add source</T> : <T>Add hub</T>}
           </Button>
         </DialogFooter>
       </DialogPopup>

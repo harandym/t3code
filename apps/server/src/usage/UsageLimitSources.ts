@@ -33,13 +33,14 @@ import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
+import { DEFAULT_NANOGPT_USAGE_URL, decodeNanogptQuotaJson } from "./nanogptQuota.ts";
 
-const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
-const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
+const readBoundedText = Effect.fn("UsageLimitSources.readBoundedText")(function* (
   response: HttpClientResponse.HttpClientResponse,
+  description: string,
 ) {
   let bytes = 0;
-  const text = yield* response.stream.pipe(
+  return yield* response.stream.pipe(
     Stream.mapEffect((chunk) => {
       bytes += chunk.byteLength;
       return bytes > 1024 * 1024
@@ -47,7 +48,7 @@ const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResp
             new HttpClientError.DecodeError({
               request: response.request,
               response,
-              description: "HTTP quota response exceeds 1 MiB.",
+              description,
             }),
           )
         : Effect.succeed(chunk);
@@ -58,8 +59,30 @@ const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResp
       (text, chunk) => text + chunk,
     ),
   );
+});
+
+const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
+const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
+  response: HttpClientResponse.HttpClientResponse,
+) {
+  const text = yield* readBoundedText(response, "HTTP quota response exceeds 1 MiB.");
   return yield* decodeHttpQuotaJson(text);
 });
+
+const decodeNanogptQuotaResponse = Effect.fn("UsageLimitSources.decodeNanogptQuotaResponse")(
+  function* (response: HttpClientResponse.HttpClientResponse) {
+    const text = yield* readBoundedText(response, "NanoGPT quota response exceeds 1 MiB.");
+    const accounts = decodeNanogptQuotaJson(text);
+    if (accounts === null) {
+      return yield* new HttpClientError.DecodeError({
+        request: response.request,
+        response,
+        description: "Invalid NanoGPT quota response.",
+      });
+    }
+    return accounts;
+  },
+);
 
 export class UsageLimitSources extends Context.Service<
   UsageLimitSources,
@@ -243,6 +266,39 @@ export const make = Effect.gen(function* () {
       return result._tag === "Success"
         ? { ...base, accounts: [], quotaAccounts: result.success.accounts }
         : { ...base, accounts: [], error: "Could not read the HTTP quota source." };
+    }
+    if (config.kind === "nanogpt") {
+      const targetUrl = URL.parse(config.url.trim() || DEFAULT_NANOGPT_USAGE_URL);
+      if (
+        !targetUrl ||
+        !/^https?:$/.test(targetUrl.protocol) ||
+        targetUrl.username ||
+        targetUrl.password
+      ) {
+        return { ...base, accounts: [], error: "Invalid NanoGPT quota source URL." };
+      }
+      if (typeof config.managementKey !== "string" && !managementKey) {
+        return { ...base, accounts: [], error: "Could not resolve the quota source token." };
+      }
+      const request = HttpClientRequest.get(targetUrl).pipe(
+        HttpClientRequest.setHeader("Accept", "application/json"),
+      );
+      const result = yield* http
+        .execute(
+          managementKey
+            ? request.pipe(HttpClientRequest.setHeader("Authorization", `Bearer ${managementKey}`))
+            : request,
+        )
+        .pipe(
+          Effect.flatMap(HttpClientResponse.filterStatusOk),
+          Effect.flatMap(decodeNanogptQuotaResponse),
+          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+          Effect.timeout("10 seconds"),
+          Effect.result,
+        );
+      return result._tag === "Success"
+        ? { ...base, accounts: [], quotaAccounts: result.success }
+        : { ...base, accounts: [], error: "Could not read the NanoGPT quota source." };
     }
     if (managementKey.length === 0) {
       return { ...base, accounts: [], error: missingManagementKey(config) };

@@ -35,7 +35,7 @@ export function UsageProviderSettings({
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const [adding, setAdding] = useState<"cliproxy" | "http" | null>(null);
+  const [adding, setAdding] = useState<"cliproxy" | "http" | "nanogpt" | null>(null);
   const entries = Object.entries(sources);
 
   return (
@@ -53,6 +53,10 @@ export function UsageProviderSettings({
                 <PlusIcon className="size-3" aria-hidden />
                 <T>Add HTTP source</T>
               </Button>
+              <Button size="xs" variant="outline" onClick={() => setAdding("nanogpt")}>
+                <PlusIcon className="size-3" aria-hidden />
+                <T>Add NanoGPT</T>
+              </Button>
             </div>
           ) : null
         }
@@ -61,7 +65,12 @@ export function UsageProviderSettings({
           <SettingsRow title={gt`No usage sources configured.`} />
         ) : (
           entries.map(([id, source]) => {
-            const kindLabel = source.kind === "http" ? gt`HTTP quota source` : CLI_PROXY_NAME;
+            const kindLabel =
+              source.kind === "http"
+                ? gt`HTTP quota source`
+                : source.kind === "nanogpt"
+                  ? "NanoGPT"
+                  : CLI_PROXY_NAME;
             const label = source.label?.trim() || source.url;
             return (
               <SettingsRow
