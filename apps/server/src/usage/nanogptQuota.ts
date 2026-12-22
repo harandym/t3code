@@ -2,7 +2,8 @@ import { type HttpQuotaAccount, type ServerProviderUsageWindow } from "@t3tools/
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
-export const DEFAULT_NANOGPT_USAGE_URL = "https://api.nano-gpt.com/api/subscription/v1/usage";
+export const DEFAULT_NANOGPT_USAGE_URL =
+  "https://nano-gpt.com/api/management/v1/subscription/usage";
 
 type QuotaAccount = typeof HttpQuotaAccount.Type;
 type QuotaWindow = QuotaAccount["windows"][number];

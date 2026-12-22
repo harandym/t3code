@@ -19,7 +19,7 @@ import { sourceIdFromUrl } from "./AddUsageLimitSourceDialog.logic";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { Label } from "../ui/label";
 
-const NANOGPT_DEFAULT_URL = "https://api.nano-gpt.com/api/subscription/v1/usage";
+const NANOGPT_DEFAULT_URL = "https://nano-gpt.com/api/management/v1/subscription/usage";
 const NANOGPT_DEFAULT_LABEL = "NanoGPT";
 
 /** Send the management key once to server secret storage; settings retain only a redaction marker. */

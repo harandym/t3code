@@ -209,7 +209,11 @@ async function readBoundedJson(response: Response, maxBytes: number): Promise<un
 
 function windowUsedPercent(entry: unknown): number | undefined {
   if (!isRecord(entry)) return undefined;
-  const direct = asFiniteNumber(entry.used_percent) ?? asFiniteNumber(entry.usedPercent);
+  const direct =
+    asFiniteNumber(entry.usage_percentage) ??
+    asFiniteNumber(entry.usagePercentage) ??
+    asFiniteNumber(entry.used_percent) ??
+    asFiniteNumber(entry.usedPercent);
   if (direct !== undefined) return clampPercent(direct);
   const used = asFiniteNumber(entry.used) ?? asFiniteNumber(entry.spent);
   const limit = asFiniteNumber(entry.limit);
@@ -226,6 +230,8 @@ function windowUsedPercent(entry: unknown): number | undefined {
 function windowResetAt(entry: unknown): string | undefined {
   if (!isRecord(entry)) return undefined;
   const raw =
+    asNonEmptyString(entry.reset_at) ??
+    asNonEmptyString(entry.resetAt) ??
     asNonEmptyString(entry.resets_at) ??
     asNonEmptyString(entry.resetsAt) ??
     asNonEmptyString(entry.period_end) ??
@@ -233,6 +239,20 @@ function windowResetAt(entry: unknown): string | undefined {
   if (!raw) return undefined;
   const dt = DateTime.make(raw);
   return Option.isSome(dt) ? DateTime.formatIso(dt.value) : undefined;
+}
+
+/** A budget entry whose allowance is absent or zero is "not configured", not 0% used. */
+function isUnconfiguredBudget(entry: unknown): boolean {
+  if (!isRecord(entry)) return false;
+  const initial = asFiniteNumber(entry.initial_budget) ?? asFiniteNumber(entry.initialBudget);
+  return initial !== undefined && initial <= 0;
+}
+
+function paygoEnabledFlag(entry: unknown): boolean | undefined {
+  if (!isRecord(entry)) return undefined;
+  if (typeof entry.payg_enabled === "boolean") return entry.payg_enabled;
+  if (typeof entry.enabled === "boolean") return entry.enabled;
+  return undefined;
 }
 
 function mapMistralUsagePayloadToLimits(
@@ -251,7 +271,7 @@ function mapMistralUsagePayloadToLimits(
 
   const vibeEntry = payload.vibe_budget ?? payload.vibeBudget;
   const vibeUsed = windowUsedPercent(vibeEntry);
-  if (vibeUsed !== undefined) {
+  if (!isUnconfiguredBudget(vibeEntry) && vibeUsed !== undefined) {
     const resetsAt = windowResetAt(vibeEntry);
     windows.push({
       id: "vibe_monthly",
@@ -265,7 +285,7 @@ function mapMistralUsagePayloadToLimits(
 
   const apiEntry = payload.api_budget ?? payload.apiBudget;
   const apiUsed = windowUsedPercent(apiEntry);
-  if (apiUsed !== undefined) {
+  if (!isUnconfiguredBudget(apiEntry) && apiUsed !== undefined) {
     const resetsAt = windowResetAt(apiEntry);
     windows.push({
       id: "api_monthly",
@@ -290,11 +310,13 @@ function mapMistralUsagePayloadToLimits(
     });
   } else {
     const paygoEnabled =
-      isRecord(paygoEntry) && typeof paygoEntry.enabled === "boolean"
-        ? paygoEntry.enabled
-        : typeof payload.pay_as_you_go_enabled === "boolean"
-          ? payload.pay_as_you_go_enabled
-          : undefined;
+      paygoEnabledFlag(paygoEntry) ??
+      paygoEnabledFlag(vibeEntry) ??
+      paygoEnabledFlag(apiEntry) ??
+      (typeof payload.payg_enabled === "boolean" ? payload.payg_enabled : undefined) ??
+      (typeof payload.pay_as_you_go_enabled === "boolean"
+        ? payload.pay_as_you_go_enabled
+        : undefined);
     if (paygoEnabled === true) {
       windows.push({
         id: "paygo",
@@ -350,6 +372,8 @@ export function readMistralVibeUsageLimits(
         fetchFn(endpoint, {
           method: "GET",
           headers: {
+            // DashboardContextAuth expects `x-api-key`; Vibe API keys are accepted as Bearer.
+            "x-api-key": apiKey,
             Authorization: `Bearer ${apiKey}`,
             Accept: "application/json",
           },

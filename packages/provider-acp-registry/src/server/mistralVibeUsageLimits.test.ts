@@ -31,18 +31,18 @@ describe("mistralVibeUsageLimits", () => {
             new Response(
               JSON.stringify({
                 vibe_budget: {
-                  used: 35,
-                  limit: 100,
-                  resets_at: "2027-01-01T00:00:00.000Z",
+                  usage_percentage: 35,
+                  initial_budget: 150,
+                  currency: "USD",
+                  reset_at: "2027-01-01T00:00:00.000Z",
+                  payg_enabled: false,
                 },
                 api_budget: {
-                  used_percent: 62.5,
-                  period_end: "2027-01-01T00:00:00.000Z",
+                  usage_percentage: 62.5,
+                  initial_budget: 15,
+                  reset_at: "2027-01-01T00:00:00.000Z",
                 },
-                pay_as_you_go: {
-                  used: 12,
-                  limit: 50,
-                },
+                payg_enabled: false,
               }),
               { status: 200, headers: { "content-type": "application/json" } },
             ),
@@ -58,6 +58,9 @@ describe("mistralVibeUsageLimits", () => {
           expect(fetchMock).toHaveBeenCalledTimes(1);
           expect(fetchMock.mock.calls[0]?.[0]).toBe(MISTRAL_USAGE_ENDPOINT);
           expect(MISTRAL_USAGE_ENDPOINT).toBe("https://api.mistral.ai/v1/billing/budget");
+          const sentHeaders = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+          expect(sentHeaders["x-api-key"]).toBe("test-key");
+          expect(sentHeaders.Authorization).toBe("Bearer test-key");
           expect(limits.unavailable).toBeUndefined();
           expect(limits.windows).toEqual([
             {
@@ -76,14 +79,38 @@ describe("mistralVibeUsageLimits", () => {
               windowDurationMins: 30 * 24 * 60,
               resetsAt: "2027-01-01T00:00:00.000Z",
             },
-            {
-              id: "paygo",
-              kind: "other",
-              label: "Pay-as-you-go",
-              usedPercent: 24,
-            },
           ]);
         }),
+    );
+
+    it.effect("shows pay-as-you-go when enabled and hides an unconfigured budget", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mistral-vibe-" });
+        const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              vibe_budget: {
+                usage_percentage: 10,
+                initial_budget: 150,
+                payg_enabled: true,
+              },
+              api_budget: { usage_percentage: 100, initial_budget: 0 },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+
+        const limits = yield* readMistralVibeUsageLimits({
+          environment: { MISTRAL_API_KEY: "test-key" },
+          homeDir: home,
+          fetch: fetchMock,
+          usageAccess: Effect.succeed(true),
+        });
+
+        expect(limits.windows.map((window) => window.id)).toEqual(["vibe_monthly", "paygo"]);
+        expect(limits.windows.find((window) => window.id === "paygo")?.usedPercent).toBe(0);
+      }),
     );
 
     it.effect("reports unsupported when credentials are missing", () =>
