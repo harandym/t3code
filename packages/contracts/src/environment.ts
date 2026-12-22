@@ -23,6 +23,8 @@ export const CLIENT_CAPABILITIES_QUERY_PARAM = "clientCapabilities";
 export const SETTINGS_SECRET_REFERENCES_CAPABILITY = "settingsSecretReferences";
 /** Usage limit sources may be of kind "http", not only "cliproxy". */
 export const HTTP_USAGE_LIMIT_SOURCES_CAPABILITY = "httpUsageLimitSources";
+/** Usage limit sources may be of kind "nanogpt". */
+export const NANOGPT_USAGE_LIMIT_SOURCES_CAPABILITY = "nanogptUsageLimitSources";
 
 export const ExecutionEnvironmentPlatformOs = Schema.Literals([
   "darwin",

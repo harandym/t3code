@@ -663,6 +663,61 @@ describe("pools", () => {
     expect(sources.at(-1)?.quotaAccounts?.[0]?.label).toBe("2026-09-03T11:30:00.000Z");
   });
 
+  it("includes nanogpt quota sources in collectHttpQuotaSources", () => {
+    const quota = {
+      ...source,
+      kind: "nanogpt" as const,
+      label: "NanoGPT",
+      endpoint: "https://api.nano-gpt.com/api/subscription/v1/usage",
+      checkedAt,
+      accounts: [],
+      quotaAccounts: [{ id: "ng", label: "NanoGPT", windows: [window] }],
+    };
+    const input = new Map([
+      [
+        EnvironmentId.make("env-a"),
+        { ...laptop, serverConfig: { providers: [], usageLimitSources: [quota] } },
+      ],
+    ]);
+    const sources = collectHttpQuotaSources(input);
+    expect(sources).toHaveLength(1);
+    expect(sources[0]?.kind).toBe("nanogpt");
+    expect(sources[0]?.label).toBe("NanoGPT");
+  });
+
+  it("groups and labels acpRegistry pools by displayName", () => {
+    const acpDriver = ProviderDriverKind.make("acpRegistry");
+    const accounts: LimitAccount[] = [
+      {
+        key: "env-a:mistral-vibe",
+        driver: acpDriver,
+        displayName: "Mistral Vibe",
+        email: undefined,
+        plan: undefined,
+        accentColor: undefined,
+        environments: [{ environmentId: EnvironmentId.make("env-a"), label: "Laptop" }],
+        sourceLabel: null,
+        redeem: null,
+        limits: { checkedAt, windows: [window] },
+      },
+      {
+        key: "env-a:other-agent",
+        driver: acpDriver,
+        displayName: "Other Agent",
+        email: undefined,
+        plan: undefined,
+        accentColor: undefined,
+        environments: [{ environmentId: EnvironmentId.make("env-a"), label: "Laptop" }],
+        sourceLabel: null,
+        redeem: null,
+        limits: { checkedAt, windows: [window] },
+      },
+    ];
+    const pools = collectLimitPools(accounts, now);
+    expect(pools).toHaveLength(2);
+    expect(pools.map((pool) => pool.label)).toEqual(["Mistral Vibe", "Other Agent"]);
+  });
+
   it("names a failed account of a hub shared by two environments once", () => {
     const hub = {
       ...source,

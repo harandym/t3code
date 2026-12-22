@@ -33,4 +33,29 @@ describe("adding usage limit sources", () => {
       );
     },
   );
+
+  it("generates distinct ids and retains nanogpt source configurations", () => {
+    const url = "https://api.nano-gpt.com/api/subscription/v1/usage";
+    const id = sourceIdFromUrl(url, DEFAULT_SERVER_SETTINGS.usageLimitSources, "nanogpt");
+    expect(id).toBe("nanogpt-api.nano-gpt.com");
+    const settings = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      usageLimitSources: {
+        [id]: {
+          kind: "nanogpt",
+          url,
+          label: "NanoGPT",
+          managementKey: "ng-test-key",
+          enabled: true,
+        },
+      },
+    });
+    expect(settings.usageLimitSources[id]).toEqual({
+      kind: "nanogpt",
+      url,
+      label: "NanoGPT",
+      managementKey: "ng-test-key",
+      enabled: true,
+    });
+    expect(sourceIdFromUrl(url, settings.usageLimitSources, "nanogpt")).toBe(id);
+  });
 });
