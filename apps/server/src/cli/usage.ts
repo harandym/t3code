@@ -4,6 +4,7 @@ import {
   AuthDiagnosticsReadScope,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
+  NANOGPT_USAGE_LIMIT_SOURCES_CAPABILITY,
   UsageDay,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -177,7 +178,10 @@ const runUsage = Effect.fn("cli.usage")(
       ORCHESTRATION_PROTOCOL_QUERY_PARAM,
       String(ORCHESTRATION_PROTOCOL_VERSION),
     );
-    url.searchParams.set(CLIENT_CAPABILITIES_QUERY_PARAM, HTTP_USAGE_LIMIT_SOURCES_CAPABILITY);
+    url.searchParams.set(
+      CLIENT_CAPABILITIES_QUERY_PARAM,
+      [HTTP_USAGE_LIMIT_SOURCES_CAPABILITY, NANOGPT_USAGE_LIMIT_SOURCES_CAPABILITY].join(","),
+    );
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 
     const report = yield* Effect.gen(function* () {

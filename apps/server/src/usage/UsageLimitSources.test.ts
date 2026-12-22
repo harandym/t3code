@@ -210,6 +210,82 @@ it.effect("publishes validated HTTP quotas as display-only accounts", () => {
   );
 });
 
+it.effect("reads and decodes NanoGPT quota sources with Bearer auth", () => {
+  const resetMs = Date.parse("2026-12-23T00:00:00.000Z");
+  let fail = false;
+  const client = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      expect(url.href).toBe("https://api.nano-gpt.com/api/subscription/v1/usage");
+      expect(request.headers.authorization).toBe("Bearer nanogpt-key");
+      if (fail) {
+        return HttpClientResponse.fromWeb(request, new Response("error", { status: 500 }));
+      }
+      return HttpClientResponse.fromWeb(
+        request,
+        Response.json({
+          active: true,
+          dailyInputTokens: { used: 100, limit: 400, percentUsed: 25, resetAt: resetMs },
+          weeklyInputTokens: { used: 300, limit: 600, percentUsed: 50 },
+        }),
+      );
+    }),
+  );
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    const [snapshot] = yield* sources.current;
+    expect(snapshot).toMatchObject({
+      kind: "nanogpt",
+      accounts: [],
+      quotaAccounts: [
+        {
+          id: "nanogpt",
+          label: "NanoGPT",
+          windows: [
+            {
+              id: "daily",
+              kind: "session",
+              label: "Daily",
+              usedPercent: 25,
+              resetsAt: "2026-12-23T00:00:00.000Z",
+            },
+            {
+              id: "weekly",
+              kind: "weekly",
+              label: "Weekly",
+              usedPercent: 50,
+            },
+          ],
+        },
+      ],
+    });
+    fail = true;
+    yield* sources.refresh;
+    const [failed] = yield* sources.current;
+    expect(failed).toMatchObject({
+      kind: "nanogpt",
+      accounts: [],
+      error: "Could not read the NanoGPT quota source.",
+    });
+  }).pipe(
+    Effect.provide(
+      layerUsageTestEnv(
+        {
+          usageLimitSources: {
+            [UsageLimitSourceId.make("nanogpt")]: {
+              kind: "nanogpt",
+              url: "https://api.nano-gpt.com/api/subscription/v1/usage",
+              managementKey: "nanogpt-key",
+              enabled: true,
+            },
+          },
+        },
+        client,
+      ),
+    ),
+  );
+});
+
 const countHttpQuotaReadsAfterProfileSwitch = (
   from: "performance" | "battery-saver",
   to: "performance" | "battery-saver",

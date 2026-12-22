@@ -408,7 +408,8 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
   >();
   for (const [environmentId, presentation] of presentations) {
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
-      if (source.kind !== "http" || !source.quotaAccounts?.length) continue;
+      if ((source.kind !== "http" && source.kind !== "nanogpt") || !source.quotaAccounts?.length)
+        continue;
       const key = hubIdentity(environmentId, source);
       const seen = sources.get(key);
       const environmentLabels = seen?.environmentLabels ?? new Set<string>();
@@ -626,6 +627,7 @@ export interface LimitPoolWindow {
 
 export interface LimitPool {
   readonly driver: ServerProvider["driver"];
+  readonly label?: string | undefined;
   readonly accounts: readonly LimitAccount[];
   readonly windows: readonly LimitPoolWindow[];
 }
@@ -736,13 +738,23 @@ export function collectLimitPools(
   accounts: readonly LimitAccount[],
   now: number,
 ): readonly LimitPool[] {
-  const byDriver = new Map<ServerProvider["driver"], LimitAccount[]>();
+  const byGroup = new Map<
+    string,
+    { driver: ServerProvider["driver"]; label?: string; members: LimitAccount[] }
+  >();
   for (const account of accounts) {
-    const list = byDriver.get(account.driver);
-    if (list) list.push(account);
-    else byDriver.set(account.driver, [account]);
+    const label = account.driver === "acpRegistry" ? (account.displayName ?? undefined) : undefined;
+    const groupKey = label ? `${account.driver}:${label}` : account.driver;
+    const group = byGroup.get(groupKey);
+    if (group) group.members.push(account);
+    else
+      byGroup.set(groupKey, {
+        driver: account.driver,
+        ...(label ? { label } : {}),
+        members: [account],
+      });
   }
-  return [...byDriver].map(([driver, members]) => {
+  return [...byGroup.values()].map(({ driver, label, members }) => {
     const orderWindow = members
       .flatMap((account) => account.limits.windows)
       .sort((left, right) => compareUsageWindows(driver, left, right))[0];
@@ -761,7 +773,12 @@ export function collectLimitPools(
         accountSortName(left).localeCompare(accountSortName(right)) ||
         left.key.localeCompare(right.key),
     );
-    return { driver, accounts: sorted, windows: poolWindows(sorted, now) };
+    return {
+      driver,
+      ...(label ? { label } : {}),
+      accounts: sorted,
+      windows: poolWindows(sorted, now),
+    };
   });
 }
 

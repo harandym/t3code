@@ -68,6 +68,8 @@ import {
   makeAcpRegistryLearnedModelOptionsStore,
   withAcpRegistryLearnedModelOptions,
 } from "./learnedModelOptions.ts";
+import { resolveUsageLimitsAfterProbe } from "@t3tools/provider-core/server/usageLimits";
+import { isMistralVibeAgent, readMistralVibeUsageLimits } from "./mistralVibeUsageLimits.ts";
 
 const DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
@@ -554,6 +556,7 @@ const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProvide
       readonly settings: AcpRegistrySettings;
       readonly cwd: string;
       readonly environment: NodeJS.ProcessEnv;
+      readonly usageAccess?: Effect.Effect<boolean>;
       readonly modelDiscovery?: Omit<AcpRegistryModelDiscovery, "onProbed"> & {
         readonly onProbed: (provider: ServerProvider) => Effect.Effect<ReadonlyArray<string>>;
       };
@@ -604,7 +607,7 @@ const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProvide
             }),
       }),
     );
-    return Result.isFailure(probed)
+    const snapshot = Result.isFailure(probed)
       ? buildCheckedAcpRegistrySnapshot({
           ...input,
           checkedAt,
@@ -617,6 +620,18 @@ const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProvide
           inspection: inspected.success,
           probe: probed.success,
         });
+    if (!isMistralVibeAgent(input.settings)) {
+      return snapshot;
+    }
+    const probedLimits = yield* readMistralVibeUsageLimits({
+      environment: input.environment,
+      ...(input.usageAccess === undefined ? {} : { usageAccess: input.usageAccess }),
+    });
+    const usageLimits = resolveUsageLimitsAfterProbe({
+      published: snapshot.usageLimits,
+      probed: probedLimits,
+    });
+    return usageLimits === undefined ? snapshot : { ...snapshot, usageLimits };
   },
 );
 
@@ -673,6 +688,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
     accentColor,
     environment,
     enabled,
+    usageAccess,
     config,
   }) {
     const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
@@ -884,6 +900,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         {
           ...readinessInput,
           cwd: host.paths.cwd,
+          ...(usageAccess === undefined ? {} : { usageAccess }),
           modelDiscovery: {
             // Publish what the probe found first; discovery only adds options to it.
             onProbed: (provider) =>
